@@ -1,0 +1,597 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b5d63">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>騎乘路線導航</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{--bg:#fff;--ink:#1c2326;--sub:#5b6669;--blue:#0b5d63;--route:#f08a24;--grn:#0b5d63;--ok:#2e7d32;--red:#c62828;--org:#e65100;--line:#d5dcdd}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"PingFang TC","Noto Sans TC",sans-serif;-webkit-tap-highlight-color:transparent}
+button,input{font:inherit;color:inherit}
+button{min-height:48px;border-radius:24px;border:0;padding:0 20px;cursor:pointer}
+button:focus-visible,a:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.hidden{display:none!important}
+body.riding{overflow:hidden;position:fixed;inset:0}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+#home{max-width:560px;margin:0 auto;padding:calc(20px + env(safe-area-inset-top)) 16px 40px}
+#home h1{font-size:28px;line-height:1.1;margin:4px 0 18px}
+#drop{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;width:100%;min-height:200px;border-radius:24px;border:2px dashed #8fb9bc;background:#e7f2f2;color:var(--blue);font-size:20px;font-weight:700}
+#drop svg{width:64px;height:64px}
+#drop small{font-size:14px;font-weight:400;color:var(--sub)}
+#card{border:1px solid var(--line);border-radius:20px;overflow:hidden;margin-top:4px}
+#prev{height:220px;background:#e8eef0}
+#cardBody{padding:14px 16px 16px}
+#cardBody b{display:block;font-size:20px;line-height:1.25}
+#cardBody .meta{color:var(--sub);margin-top:2px}
+.go{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:54px;border-radius:27px;background:var(--blue);color:#fff;font-size:18px;font-weight:700;text-decoration:none;margin-top:12px}
+.go svg{width:22px;height:22px}
+.ghost{background:#fff;color:var(--blue);border:1px solid var(--line);font-size:16px;font-weight:600;min-height:48px}
+.link{background:none;color:var(--blue);min-height:44px;padding:0;margin-top:6px;font-weight:600}
+.note{font-size:14px;color:var(--sub);margin-top:8px}
+.tip{background:#fef7e0;border-radius:16px;padding:12px 14px;font-size:14px;margin-top:18px}
+#done{background:#e7f2f2;border-radius:20px;padding:16px;margin-bottom:16px}
+#done b{display:block;font-size:19px;color:var(--grn)}
+#done .row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin-top:10px}
+#done button{background:var(--grn);color:#fff;font-weight:700}
+#done button.s{background:#fff;color:var(--grn);border:1px solid var(--grn)}
+h2{font-size:17px;margin:28px 0 4px}
+.ride{display:flex;align-items:center;gap:6px;padding:10px 0;border-bottom:1px solid var(--line)}
+.ride .n{flex:1;font-size:14px;word-break:break-all}
+.ride small{color:var(--sub)}
+.ride button{min-height:44px;padding:0 12px;background:#e7f2f2;color:var(--blue);font-size:14px;font-weight:600;border-radius:22px}
+.ride button.del{background:#fce8e6;color:var(--red)}
+</style>
+<section id="home">
+  <h1>騎乘路線導航</h1>
+  <div id="done" class="hidden"></div>
+
+  <button id="drop" aria-label="匯入路線 GPX">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4m-5 5 5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+    匯入路線 GPX
+    <small>從「檔案」選擇研究團隊給你的 .gpx</small>
+  </button>
+  <input type="file" id="file" accept=".gpx,application/gpx+xml,application/xml,text/xml,*/*" class="hidden">
+  <div id="err" class="note hidden" style="color:var(--red)"></div>
+
+  <div id="card" class="hidden">
+    <div id="prev"></div>
+    <div id="cardBody">
+      <b id="rName"></b>
+      <div class="meta" id="rMeta"></div>
+      <button class="go" id="start"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2 4.5 20.3l.7.7L12 18l6.8 3 .7-.7z"/></svg>開始導航</button>
+      <a class="go ghost" id="toStartG" target="_blank" rel="noopener">用 Google 地圖前往起點</a>
+      <a class="go ghost hidden" id="toStartA" target="_blank" rel="noopener">用 Apple 地圖前往起點</a>
+      <button class="link" id="another">換一個 GPX</button>
+      <div id="startErr" class="note hidden" style="color:var(--red)"></div>
+    </div>
+  </div>
+
+  <div class="tip">請用 <b>Safari（iPhone）或 Chrome（Android）</b> 開啟本網址。騎乘時螢幕保持開著、停在這個頁面，手機開啟「精確位置」並調大音量。紀錄只存在這支手機。</div>
+
+  <h2>已儲存的騎乘紀錄</h2>
+  <div id="rides"></div>
+</section>
+
+<style>
+#nav{position:fixed;inset:0;background:#e8eef0}
+#map{position:absolute;inset:0}
+#top{position:absolute;z-index:1000;left:8px;right:8px;top:calc(8px + env(safe-area-inset-top))}
+#banner{display:flex;align-items:center;gap:14px;padding:14px 16px;border-radius:22px;color:#fff;background:var(--grn);box-shadow:0 2px 10px #0005}
+#bArrow{width:72px;height:72px;flex:none}
+#bDist{font-size:34px;font-weight:800;line-height:1.05}
+#bText{font-size:22px;font-weight:700;line-height:1.2}
+#then{display:inline-flex;align-items:center;gap:6px;margin-top:6px;padding:6px 12px 6px 10px;border-radius:12px;background:#08454a;color:#fff;font-size:17px;font-weight:700;box-shadow:0 2px 8px #0004}
+#then svg{width:26px;height:26px}
+#goStart{display:flex;align-items:center;justify-content:center;margin-top:8px;min-height:50px;border-radius:25px;background:#fff;color:var(--blue);font-weight:700;text-decoration:none;box-shadow:0 2px 8px #0004}
+#side{position:absolute;z-index:1000;right:12px;bottom:calc(150px + env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:flex-end;gap:12px}
+#side button{width:56px;height:56px;padding:0;border-radius:50%;background:#fff;box-shadow:0 2px 8px #0004;display:flex;align-items:center;justify-content:center}
+#side svg{width:28px;height:28px}
+#recenter{width:auto!important;border-radius:28px!important;padding:0 18px!important;gap:6px;color:var(--blue);font-weight:700}
+#bottom{position:absolute;z-index:1000;left:0;right:0;bottom:0;background:#fff;border-radius:18px 18px 0 0;box-shadow:0 -2px 12px #0003;padding:12px 16px calc(12px + env(safe-area-inset-bottom));display:flex;align-items:center;gap:12px}
+#exit{width:56px;height:56px;padding:0;border-radius:50%;background:var(--red);color:#fff;flex:none;display:flex;align-items:center;justify-content:center}
+#exit svg{width:26px;height:26px}
+#eta{flex:1}
+#etaMain{font-size:26px;font-weight:800;color:var(--grn);line-height:1.1}
+#etaSub{font-size:16px;color:var(--sub)}
+#gpsBox{text-align:center;flex:none}
+#sAcc{font-size:18px;font-weight:800}
+#sSpd{font-size:13px;color:var(--sub)}
+.puck{width:52px;height:52px}
+</style>
+<section id="nav" class="hidden">
+  <div id="map"></div>
+  <div id="top">
+    <div id="banner"><svg id="bArrow" viewBox="0 0 48 48"></svg><div><div id="bDist">定位中</div><div id="bText">請在空曠處稍候</div></div></div>
+    <div id="then" class="hidden">然後<svg viewBox="0 0 48 48" id="thenArrow"></svg></div>
+    <a id="goStart" class="hidden" target="_blank" rel="noopener">用 Google 地圖導航到起點</a>
+  </div>
+  <div id="side">
+    <button id="voiceBtn" aria-label="語音開關"></button>
+    <button id="recenter" class="hidden" aria-label="重新置中"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2 4.5 20.3l.7.7L12 18l6.8 3 .7-.7z"/></svg>重新置中</button>
+  </div>
+  <div id="bottom">
+    <button id="exit" aria-label="結束騎乘並儲存"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    <div id="eta"><div id="etaMain">-- 分鐘</div><div id="etaSub">-- 公里．00:00</div></div>
+    <div id="gpsBox"><div id="sAcc">-</div><div id="sSpd">GPS</div></div>
+  </div>
+</section>
+
+<style>
+#dlg{position:fixed;inset:0;z-index:3000;background:#0008;display:flex;align-items:center;justify-content:center;padding:20px}
+#dlg>div{background:#fff;border-radius:24px;padding:22px;max-width:420px;width:100%}
+#dlgMsg{font-size:20px;font-weight:700;margin-bottom:18px}
+#dlg .row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+#dlgNo{background:#f1f3f4;font-weight:600}
+#dlgYes{background:var(--red);color:#fff;font-weight:700}
+</style>
+<div id="dlg" class="hidden"><div><div id="dlgMsg"></div><div class="row"><button id="dlgNo">取消</button><button id="dlgYes">確定</button></div></div></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+{
+// ================= 幾何 =================
+const R = 6371000, rad = d => d * Math.PI / 180, deg = r => r * 180 / Math.PI;
+function distM(a, b, c, d) {
+  const dl = rad(c - a), dn = rad(d - b);
+  const x = Math.sin(dl / 2) ** 2 + Math.cos(rad(a)) * Math.cos(rad(c)) * Math.sin(dn / 2) ** 2;
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(x)));
+}
+function brg(a, b, c, d) {
+  const y = Math.sin(rad(d - b)) * Math.cos(rad(c));
+  const x = Math.cos(rad(a)) * Math.sin(rad(c)) - Math.sin(rad(a)) * Math.cos(rad(c)) * Math.cos(rad(d - b));
+  return (deg(Math.atan2(y, x)) + 360) % 360;
+}
+function adiff(a, b) { let d = ((b - a) % 360 + 360) % 360; return d > 180 ? d - 360 : d; }
+function pseg(pl, po, al, ao, bl, bo) {
+  const k = Math.cos(rad(pl)), ax = (ao - po) * k, ay = al - pl, bx = (bo - po) * k, by = bl - pl;
+  const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+  let t = 0; if (l2 > 0) t = Math.min(1, Math.max(0, -(ax * dx + ay * dy) / l2));
+  const cx = ax + t * dx, cy = ay + t * dy;
+  return { dist: Math.hypot(cx, cy) * rad(1) * R, t, lat: al + t * (bl - al), lon: ao + t * (bo - ao) };
+}
+
+// ================= GPX =================
+function parseGpx(text, fallback) {
+  const doc = new DOMParser().parseFromString(text.replace(/^﻿/, ''), 'application/xml');
+  if (doc.getElementsByTagName('parsererror').length) throw new Error('不是有效的 GPX 檔');
+  const byTag = t => Array.from(doc.getElementsByTagNameNS('*', t));
+  let els = byTag('trkpt'); if (!els.length) els = byTag('rtept'); if (!els.length) els = byTag('wpt');
+  const pts = els.map(e => [parseFloat(e.getAttribute('lat')), parseFloat(e.getAttribute('lon'))]).filter(p => isFinite(p[0]) && isFinite(p[1]));
+  if (pts.length < 2) throw new Error('GPX 裡找不到足夠的路線點');
+  const nm = byTag('name').map(e => e.textContent.trim()).find(Boolean);
+  return { name: nm || fallback, pts };
+}
+
+// ================= 路線與轉彎偵測 =================
+const TURN = {
+  slightLeft: '靠左', left: '左轉', sharpLeft: '向左急轉', uturn: '迴轉',
+  slightRight: '靠右', right: '右轉', sharpRight: '向右急轉'
+};
+const CFG = { win: 25, minAng: 40, cluster: 30, off: 35, weak: 50 };
+function classify(a) {
+  const x = Math.abs(a), r = a > 0;
+  if (x >= 160) return 'uturn';
+  if (x >= 120) return r ? 'sharpRight' : 'sharpLeft';
+  if (x >= 60) return r ? 'right' : 'left';
+  return r ? 'slightRight' : 'slightLeft';
+}
+function buildRoute(name, raw) {
+  const p = []; let cum = 0;
+  for (const [la, lo] of raw) {
+    if (p.length) { const d = distM(p[p.length - 1].lat, p[p.length - 1].lon, la, lo); if (d < 1) continue; cum += d; }
+    p.push({ lat: la, lon: lo, cum });
+  }
+  if (p.length < 2) throw new Error('路線點數不足');
+  const back = (i, d) => { let j = i; while (j > 0 && p[i].cum - p[j].cum < d) j--; return j; };
+  const fwd = (i, d) => { let j = i; while (j < p.length - 1 && p[j].cum - p[i].cum < d) j++; return j; };
+  const c = [];
+  for (let i = 1; i < p.length - 1; i++) {
+    const a = back(i, CFG.win), b = fwd(i, CFG.win);
+    if (a === i || b === i) continue;
+    const ang = adiff(brg(p[a].lat, p[a].lon, p[i].lat, p[i].lon), brg(p[i].lat, p[i].lon, p[b].lat, p[b].lon));
+    if (Math.abs(ang) >= CFG.minAng) c.push({ i, at: p[i].cum, turn: classify(ang), ang });
+  }
+  const m = [];
+  for (const x of c) {
+    if (m.length && x.at - m[m.length - 1].at < CFG.cluster) { if (Math.abs(x.ang) > Math.abs(m[m.length - 1].ang)) m[m.length - 1] = x; }
+    else m.push(x);
+  }
+  return { name, pts: p, man: m, length: p[p.length - 1].cum };
+}
+
+// ================= 導航邏輯 =================
+function makeNav(route) {
+  const P = route.pts, last = P.length - 2, M = route.man;
+  const S = { seg: 0, along: 0, started: false, locked: false, off: false, arrived: false, offN: 0, onN: 0, lastWarn: 0, lastOff: 0, spoken: new Set() };
+  function match(lat, lon, from, to, minAlong) {
+    let best = { seg: from, dist: Infinity, along: P[from].cum, lat: P[from].lat, lon: P[from].lon };
+    for (let i = from; i <= to && i < P.length - 1; i++) {
+      if (minAlong != null && P[i + 1].cum < minAlong) continue;
+      const h = pseg(lat, lon, P[i].lat, P[i].lon, P[i + 1].lat, P[i + 1].lon);
+      if (h.dist < best.dist) best = { seg: i, dist: h.dist, along: P[i].cum + h.t * (P[i + 1].cum - P[i].cum), lat: h.lat, lon: h.lon };
+    }
+    return best;
+  }
+  function hint(lat, lon, m, hd, spd) {
+    const d = Math.round(m.dist / 10) * 10;
+    if (hd == null || isNaN(hd) || spd < 2) return `，路線距離約${d}公尺`;
+    const r = adiff(hd, brg(lat, lon, m.lat, m.lon));
+    const dir = Math.abs(r) < 45 ? '前方' : Math.abs(r) > 135 ? '後方' : r > 0 ? '右方' : '左方';
+    return `，路線在您的${dir}約${d}公尺`;
+  }
+  return function update(lat, lon, acc, hd, spd, now) {
+    const say = [];
+    if (!S.started) { S.started = true; say.push(`開始導航，全程${(route.length / 1000).toFixed(1)}公里`); }
+    const weak = acc > CFG.weak, thr = Math.max(CFG.off, Math.min(acc, CFG.weak));
+    let m;
+    if (!S.locked) m = match(lat, lon, 0, last);
+    else {
+      let to = S.seg; while (to < last && P[to].cum < S.along + 400) to++;
+      m = match(lat, lon, Math.max(0, S.seg - 3), to);
+      if (m.dist > thr) { const g = match(lat, lon, 0, last, S.along - 300); if (g.dist <= thr) m = g; }
+    }
+    if (!weak) {
+      if (m.dist <= thr) {
+        S.seg = m.seg; S.along = m.along; S.mlat = m.lat; S.mlon = m.lon; S.offN = 0; S.locked = true;
+        if (S.off && ++S.onN >= 2) { S.off = false; S.onN = 0; say.push('已回到路線'); }
+      } else {
+        S.onN = 0; S.offN++;
+        if (!S.locked) { if (!S.spoken.has('ap')) { S.spoken.add('ap'); say.push('請先前往路線起點'); } }
+        else if (!S.off && S.offN >= 3) { S.off = true; S.lastWarn = now; say.push('您已偏離路線' + hint(lat, lon, m, hd, spd)); }
+        else if (S.off && now - S.lastWarn >= 30000) { S.lastWarn = now; say.push('仍在路線外' + hint(lat, lon, m, hd, spd)); }
+      }
+      S.lastOff = m.dist;
+    }
+    if (S.locked && !S.arrived && !S.off && S.along >= route.length - 25) { S.arrived = true; say.push('已抵達終點，請按結束儲存紀錄'); }
+    const ni = M.findIndex(x => x.at > S.along + 8);
+    const next = ni >= 0 ? M[ni] : null, dN = next ? next.at - S.along : null;
+    if (S.locked && !S.off && !S.arrived && !weak && next) {
+      const nearD = Math.max(90, spd * 7), farD = Math.max(300, spd * 18), k = 'm' + ni;
+      if (dN <= 20 && !S.spoken.has(k + 'n')) {
+        [k + 'n', k + 'r', k + 'f'].forEach(x => S.spoken.add(x));
+        let s = TURN[next.turn];
+        if (ni + 1 < M.length && M[ni + 1].at - next.at < 70) s += '，接著' + TURN[M[ni + 1].turn];
+        say.push(s);
+      } else if (dN <= nearD && dN > 20 && !S.spoken.has(k + 'r')) {
+        S.spoken.add(k + 'r'); S.spoken.add(k + 'f');
+        say.push(`${Math.round(dN / 10) * 10}公尺後${TURN[next.turn]}`);
+      } else if (dN <= farD && dN > nearD + 40 && !S.spoken.has(k + 'f')) {
+        S.spoken.add(k + 'f');
+        say.push(`前方${Math.round(dN / 50) * 50}公尺，${TURN[next.turn]}`);
+      }
+    }
+    return { seg: S.seg, mlat: S.mlat, mlon: S.mlon, along: S.along, offDist: weak ? S.lastOff : m.dist, remaining: Math.max(0, route.length - S.along),
+      onRoute: S.locked && !S.off, off: S.off, arrived: S.arrived, weak, next, dN, say };
+  };
+}
+
+// ================= 儲存（只在這支手機的瀏覽器） =================
+const KEY = 'ridenav_rides_v1', CUR = 'ridenav_current_v1';
+const store = {
+  get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } },
+  del(k) { try { localStorage.removeItem(k); } catch (e) {} }
+};
+const two = n => String(n).padStart(2, '0');
+const stamp = t => `${t.getFullYear()}${two(t.getMonth() + 1)}${two(t.getDate())}_${two(t.getHours())}${two(t.getMinutes())}${two(t.getSeconds())}`;
+const safe = s => s.replace(/[^A-Za-z0-9_\-一-鿿]/g, '_');
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+function toCsv(r) {
+  const rows = ['epoch_ms,time_utc,lat,lon,ele_m,speed_kmh,accuracy_m,heading_deg,off_route_m'];
+  for (const p of r.pts) rows.push([p.t, new Date(p.t).toISOString(), p.la.toFixed(7), p.lo.toFixed(7),
+    p.el == null ? '' : p.el.toFixed(1), p.sp == null ? '' : (p.sp * 3.6).toFixed(2), p.ac.toFixed(1),
+    p.hd == null ? '' : p.hd.toFixed(1), p.od == null || !isFinite(p.od) ? '' : p.od.toFixed(1)].join(','));
+  return rows.join('\n') + '\n';
+}
+function toGpx(r) {
+  const pts = r.pts.map(p => `    <trkpt lat="${p.la.toFixed(7)}" lon="${p.lo.toFixed(7)}">${p.el == null ? '' : `<ele>${p.el.toFixed(1)}</ele>`}<time>${new Date(p.t).toISOString()}</time><extensions><ride:speed>${p.sp == null ? '' : p.sp.toFixed(2)}</ride:speed><ride:accuracy>${p.ac.toFixed(1)}</ride:accuracy></extensions></trkpt>`).join('\n');
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="ridenav-web" xmlns="http://www.topografix.com/GPX/1/1" xmlns:ride="https://ride-nav.local/ext/1">
+  <metadata><name>${esc(r.base)}</name><time>${new Date(r.start).toISOString()}</time></metadata>
+  <trk><name>${esc(r.route)}</name><trkseg>
+${pts}
+  </trkseg></trk>
+</gpx>
+`;
+}
+function fileOf(r, kind) {
+  const txt = kind === 'gpx' ? toGpx(r) : toCsv(r);
+  return new File([kind === 'csv' ? '﻿' + txt : txt], `${r.base}.${kind}`, { type: kind === 'gpx' ? 'application/gpx+xml' : 'text/csv' });
+}
+function download(file) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(file); a.download = file.name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+async function shareRide(r) {
+  const files = [fileOf(r, 'gpx')];
+  if (navigator.canShare && navigator.canShare({ files })) {
+    try { await navigator.share({ files, title: r.base }); return; } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  download(files[0]);
+}
+
+// ================= 小工具 =================
+const $ = id => document.getElementById(id);
+const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const gmapsUrl = p => `https://www.google.com/maps/dir/?api=1&destination=${p.lat.toFixed(6)},${p.lon.toFixed(6)}&travelmode=two-wheeler&dir_action=navigate`;
+const amapsUrl = p => `https://maps.apple.com/?daddr=${p.lat.toFixed(6)},${p.lon.toFixed(6)}&dirflg=d`;
+const fmtDist = m => m >= 1000 ? `${(m / 1000).toFixed(1)} 公里` : `${Math.max(10, Math.round(m / 10) * 10)} 公尺`;
+function ask(msg, yes = '確定', no = '取消') {
+  return new Promise(res => {
+    $('dlgMsg').textContent = msg; $('dlgYes').textContent = yes; $('dlgNo').textContent = no;
+    $('dlg').classList.remove('hidden');
+    const done = v => { $('dlg').classList.add('hidden'); res(v); };
+    $('dlgYes').onclick = () => done(true); $('dlgNo').onclick = () => done(false);
+  });
+}
+
+// 依轉彎角度畫 Google 風格的大箭頭
+function arrowSvg(ang, color = '#fff') {
+  const st = `fill="none" stroke="${color}" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"`;
+  if (ang == null) return `<path d="M24 44V8" ${st}/><path d="M12 18 24 6l12 12" ${st}/>`;
+  if (Math.abs(ang) >= 160) {
+    const f = ang > 0 ? -1 : 1; // 迴轉：台灣多為向左迴轉
+    return `<g transform="scale(${f},1) translate(${f < 0 ? -48 : 0},0)"><path d="M32 44V20a8 8 0 0 0-16 0v18" ${st}/><path d="M9 31l7 8 7-8" ${st}/></g>`;
+  }
+  const a = Math.max(-135, Math.min(135, ang)) * Math.PI / 180;
+  const cx = 24, cy = 26, L = 17, ex = cx + L * Math.sin(a), ey = cy - L * Math.cos(a);
+  const h = 10, w = 0.75;
+  const l1x = ex - h * Math.sin(a - w), l1y = ey + h * Math.cos(a - w);
+  const l2x = ex - h * Math.sin(a + w), l2y = ey + h * Math.cos(a + w);
+  return `<path d="M24 46V${cy}L${ex.toFixed(1)} ${ey.toFixed(1)}" ${st}/><path d="M${l1x.toFixed(1)} ${l1y.toFixed(1)}L${ex.toFixed(1)} ${ey.toFixed(1)}L${l2x.toFixed(1)} ${l2y.toFixed(1)}" ${st}/>`;
+}
+const PIN = '<svg viewBox="0 0 48 48"><path d="M24 4a14 14 0 0 0-14 14c0 10 14 26 14 26s14-16 14-26A14 14 0 0 0 24 4z" fill="none" stroke="#fff" stroke-width="5"/><circle cx="24" cy="18" r="5" fill="#fff"/></svg>';
+const FLAG = '<path d="M12 44V6m0 0h22l-4 8 4 8H12" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>';
+const SPIN = '<circle cx="24" cy="24" r="16" fill="none" stroke="#fff" stroke-width="5" stroke-dasharray="70 40"/>';
+const WARN = '<path d="M24 6 4 42h40z" fill="none" stroke="#fff" stroke-width="5" stroke-linejoin="round"/><path d="M24 20v10m0 6v1" stroke="#fff" stroke-width="5" stroke-linecap="round"/>';
+
+// ================= 首頁 =================
+let route = null, prevMap = null;
+$('drop').addEventListener('click', () => $('file').click());
+$('another').addEventListener('click', () => $('file').click());
+$('file').addEventListener('change', async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  $('err').classList.add('hidden');
+  try {
+    const g = parseGpx(await f.text(), f.name.replace(/\.gpx$/i, ''));
+    route = buildRoute(g.name, g.pts);
+  } catch (err) {
+    $('err').textContent = '無法讀取這個檔案：' + err.message; $('err').classList.remove('hidden');
+    return;
+  }
+  $('rName').textContent = route.name;
+  $('rMeta').textContent = `${(route.length / 1000).toFixed(2)} 公里．${route.man.length} 個轉彎`;
+  $('toStartG').href = gmapsUrl(route.pts[0]);
+  $('toStartA').href = amapsUrl(route.pts[0]);
+  $('toStartA').classList.toggle('hidden', !isIOS);
+  $('startErr').classList.add('hidden');
+  $('drop').classList.add('hidden'); $('card').classList.remove('hidden');
+  drawPreview();
+});
+function drawPreview() {
+  if (typeof L === 'undefined') return;
+  if (!prevMap) {
+    prevMap = L.map('prev', { zoomControl: false, attributionControl: false, dragging: false, scrollWheelZoom: false, touchZoom: false, doubleClickZoom: false, boxZoom: false, keyboard: false });
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(prevMap);
+  }
+  prevMap.eachLayer(l => { if (!(l instanceof L.TileLayer)) l.remove(); });
+  const ll = route.pts.map(p => [p.lat, p.lon]);
+  L.polyline(ll, { color: '#9a4a00', weight: 9, opacity: 1 }).addTo(prevMap);
+  const line = L.polyline(ll, { color: '#f08a24', weight: 6, opacity: 1 }).addTo(prevMap);
+  L.circleMarker(ll[0], { radius: 7, color: '#fff', weight: 3, fillColor: '#0b5d63', fillOpacity: 1 }).addTo(prevMap);
+  L.circleMarker(ll[ll.length - 1], { radius: 7, color: '#fff', weight: 3, fillColor: '#c62828', fillOpacity: 1 }).addTo(prevMap);
+  setTimeout(() => { prevMap.invalidateSize(); prevMap.fitBounds(line.getBounds(), { padding: [20, 20] }); }, 30);
+}
+
+function renderRides() {
+  const list = store.get(KEY, []);
+  $('rides').innerHTML = list.length ? list.map((r, i) => `<div class="ride"><div class="n">${esc(r.base)}<br><small>${r.pts.length} 點．${(r.dist / 1000).toFixed(2)} km</small></div><button data-d="${i}">存 GPX</button><button data-s="${i}">分享</button><button data-c="${i}">CSV</button><button class="del" data-x="${i}">刪除</button></div>`).join('')
+    : '<p class="note">尚無紀錄</p>';
+}
+$('rides').addEventListener('click', async e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const list = store.get(KEY, []);
+  if (b.dataset.d) download(fileOf(list[+b.dataset.d], 'gpx'));
+  if (b.dataset.s) shareRide(list[+b.dataset.s]);
+  if (b.dataset.c) download(fileOf(list[+b.dataset.c], 'csv'));
+  if (b.dataset.x && await ask('確定刪除這筆紀錄？刪除前請確認已傳給研究團隊。', '刪除')) { list.splice(+b.dataset.x, 1); store.set(KEY, list); renderRides(); }
+});
+(function recover() {
+  const c = store.get(CUR, null);
+  if (c && c.pts && c.pts.length) { const list = store.get(KEY, []); list.unshift(c); store.set(KEY, list); }
+  store.del(CUR);
+})();
+renderRides();
+
+// ================= 導航畫面 =================
+let map, aheadLine, aheadCase, doneLine, me, nav, watchId, rec, timer, wake, follow = true, voice = true, lastSave = 0, t0 = 0, lastU = null, lastP = null;
+
+function speak(s) {
+  if (!voice || !('speechSynthesis' in window)) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(s);
+  u.lang = 'zh-TW'; u.rate = 1.0;
+  const vs = speechSynthesis.getVoices();
+  const v = vs.find(v => /zh[-_]TW/i.test(v.lang)) || vs.find(v => /^zh/i.test(v.lang));
+  if (v) u.voice = v;
+  speechSynthesis.speak(u);
+}
+async function keepAwake() { try { if ('wakeLock' in navigator) wake = await navigator.wakeLock.request('screen'); } catch (e) {} }
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && rec) keepAwake();
+  if (document.visibilityState === 'hidden' && rec) store.set(CUR, rec);
+});
+const VOICE_ON = '<svg viewBox="0 0 24 24" fill="#3c4043"><path d="M3 9v6h4l5 5V4L7 9zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z"/></svg>';
+const VOICE_OFF = '<svg viewBox="0 0 24 24" fill="#c62828"><path d="M16.5 12A4.5 4.5 0 0 0 14 8v2.2l2.5 2.4zM19 12a7 7 0 0 1-.6 2.8l1.5 1.5A9 9 0 0 0 14 3.2v2.1A7 7 0 0 1 19 12zM4.3 3 3 4.3 7.7 9H3v6h4l5 5v-6.7l4.3 4.3a7 7 0 0 1-2.3 1.2v2.1a9 9 0 0 0 3.7-1.8l2 2 1.3-1.3zM12 4 9.9 6.1 12 8.2z"/></svg>';
+$('voiceBtn').innerHTML = VOICE_ON;
+
+function setBanner(color, svg, dist, text) {
+  $('banner').style.background = color;
+  $('bArrow').innerHTML = svg; $('bDist').textContent = dist; $('bText').textContent = text;
+}
+function puckIcon(hd, moving) {
+  const svg = moving
+    ? `<svg class="puck" viewBox="0 0 52 52" style="transform:rotate(${hd}deg)"><circle cx="26" cy="26" r="20" fill="#0b5d63" stroke="#fff" stroke-width="4"/><path d="M26 12 35 34 26 29 17 34z" fill="#fff"/></svg>`
+    : `<svg class="puck" viewBox="0 0 52 52"><circle cx="26" cy="26" r="13" fill="#0b5d63" stroke="#fff" stroke-width="4"/></svg>`;
+  return L.divIcon({ html: svg, className: '', iconSize: [52, 52], iconAnchor: [26, 26] });
+}
+// 跟隨時把自己放在畫面下方 1/3，前方路況看得比較多
+function followTo(ll) {
+  const h = map.getSize().y, z = map.getZoom();
+  const pt = map.project(ll, z).subtract([0, h * 0.18]);
+  map.setView(map.unproject(pt, z), z, { animate: false });
+}
+function setFollow(v) { follow = v; $('recenter').classList.toggle('hidden', v); }
+
+function updateLines(u) {
+  if (!u.onRoute) return;
+  const P = route.pts, i = u.seg;
+  const cur = [u.mlat, u.mlon];
+  aheadLine.setLatLngs([cur, ...P.slice(i + 1).map(p => [p.lat, p.lon])]);
+  aheadCase.setLatLngs(aheadLine.getLatLngs());
+  doneLine.setLatLngs([...P.slice(0, i + 1).map(p => [p.lat, p.lon]), cur]);
+}
+
+function render(p, u) {
+  const thenEl = $('then');
+  thenEl.classList.add('hidden');
+  $('goStart').classList.add('hidden');
+  if (u.arrived) setBanner('var(--ok)', FLAG, '已抵達', '按左下角 ✕ 結束並儲存');
+  else if (u.off) setBanner('var(--red)', WARN, '已偏離路線', `請回到橘色路線（約 ${Math.round(u.offDist)} 公尺）`);
+  else if (!u.onRoute) {
+    const s0 = route.pts[0];
+    setBanner('#3c4043', PIN, fmtDist(distM(p.la, p.lo, s0.lat, s0.lon)), '請前往路線起點');
+    $('goStart').classList.remove('hidden');
+  } else if (u.next) {
+    setBanner('var(--grn)', arrowSvg(u.next.ang), fmtDist(u.dN), TURN[u.next.turn]);
+    const M = route.man, k = M.indexOf(u.next);
+    if (k >= 0 && k + 1 < M.length && M[k + 1].at - u.next.at < 150) {
+      $('thenArrow').innerHTML = arrowSvg(M[k + 1].ang);
+      thenEl.classList.remove('hidden');
+    }
+  } else setBanner('var(--grn)', arrowSvg(null), fmtDist(u.remaining), '直行至終點');
+  if (u.weak) $('bText').textContent += '．GPS 訊號弱';
+
+  // 預估剩餘時間：用實際平均車速，前一分鐘用 25 km/h
+  const el = (Date.now() - t0) / 1000;
+  const avg = el > 60 && rec.dist > 200 ? rec.dist / el : 25 / 3.6;
+  const min = Math.max(1, Math.round(u.remaining / Math.max(avg, 2) / 60));
+  const arr = new Date(Date.now() + min * 60000);
+  $('etaMain').textContent = u.arrived ? '已抵達' : `${min} 分鐘`;
+  $('etaSub').textContent = `${(u.remaining / 1000).toFixed(1)} 公里．抵達 ${two(arr.getHours())}:${two(arr.getMinutes())}`;
+  $('sAcc').textContent = `±${Math.round(p.ac)}m`;
+  $('sAcc').style.color = p.ac <= 10 ? 'var(--ok)' : p.ac <= 30 ? 'var(--org)' : 'var(--red)';
+  $('sSpd').textContent = p.sp == null ? 'GPS' : `${Math.round(p.sp * 3.6)} km/h`;
+}
+
+function onPos(pos) {
+  const c = pos.coords, now = pos.timestamp || Date.now();
+  const sp = c.speed == null || isNaN(c.speed) ? null : Math.max(0, c.speed);
+  const hd = c.heading == null || isNaN(c.heading) ? null : c.heading;
+  const u = nav(c.latitude, c.longitude, c.accuracy, hd, sp || 0, now);
+  const p = { t: now, la: c.latitude, lo: c.longitude, el: c.altitude, sp, ac: c.accuracy, hd, od: u.offDist };
+  if (rec.pts.length && c.accuracy <= 30) { const q = rec.pts[rec.pts.length - 1]; rec.dist += distM(q.la, q.lo, p.la, p.lo); }
+  rec.pts.push(p);
+  if (now - lastSave > 10000) { lastSave = now; store.set(CUR, rec); }
+  if (u.say.length) speak(u.say.join('。'));
+  const ll = [c.latitude, c.longitude];
+  me.setLatLng(ll).setIcon(puckIcon(hd || 0, sp > 1 && hd != null));
+  updateLines(u);
+  if (follow) followTo(ll);
+  lastU = u; lastP = p;
+  render(p, u);
+}
+function onErr(e) {
+  const msg = e.code === 1
+    ? (isIOS ? '請用 Safari 開啟，並到「設定 > 隱私權與安全性 > 定位服務 > Safari 網站」選「使用 App 期間」、開啟「精確位置」' : '請在 Chrome 網站設定允許位置，並開啟手機「精確位置」')
+    : e.code === 2 ? '暫時無法取得位置' : '定位逾時，持續嘗試中';
+  setBanner('var(--red)', WARN, '定位問題', msg);
+  if (e.code === 1) speak('定位權限被拒絕');
+}
+
+$('start').addEventListener('click', () => {
+  const why = m => { $('startErr').textContent = m; $('startErr').classList.remove('hidden'); };
+  if (!route) return;
+  if (!('geolocation' in navigator)) return why('這個瀏覽器不支援定位，請改用 Safari 或 Chrome');
+  if (!window.isSecureContext || location.protocol === 'file:' || window.self !== window.top)
+    return why('目前是在檔案預覽裡開啟，無法定位。請用 Safari 或 Chrome 打開網址。');
+  if (typeof L === 'undefined') return why('地圖沒有載入，請確認有網路後重新整理');
+  if ('speechSynthesis' in window) speechSynthesis.speak(new SpeechSynthesisUtterance(' ')); // iOS 需在點擊時解鎖語音
+  const start = new Date();
+  rec = { route: route.name, start: start.getTime(), base: `${safe(route.name)}_${stamp(start)}`, pts: [], dist: 0 };
+  nav = makeNav(route);
+  $('done').classList.add('hidden');
+  window.scrollTo(0, 0); document.body.classList.add('riding');
+  $('home').classList.add('hidden'); $('nav').classList.remove('hidden');
+  setBanner('#3c4043', SPIN, '定位中', '請在空曠處稍候');
+  $('goStart').href = gmapsUrl(route.pts[0]);
+  if (!map) {
+    map = L.map('map', { zoomControl: false });
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
+    map.on('dragstart', () => setFollow(false));
+  }
+  map.eachLayer(l => { if (!(l instanceof L.TileLayer)) l.remove(); });
+  const ll = route.pts.map(p => [p.lat, p.lon]);
+  doneLine = L.polyline([], { color: '#8a9597', weight: 7, opacity: .8 }).addTo(map);
+  aheadCase = L.polyline(ll, { color: '#9a4a00', weight: 12, opacity: 1 }).addTo(map);
+  aheadLine = L.polyline(ll, { color: '#f08a24', weight: 8, opacity: 1 }).addTo(map);
+  L.marker(ll[ll.length - 1], { icon: L.divIcon({ html: '<svg viewBox="0 0 24 24" width="40" height="40"><path d="M12 1a8 8 0 0 0-8 8c0 6 8 14 8 14s8-8 8-14a8 8 0 0 0-8-8z" fill="#c62828" stroke="#fff" stroke-width="1.5"/><circle cx="12" cy="9" r="3" fill="#fff"/></svg>', className: '', iconSize: [40, 40], iconAnchor: [20, 38] }) }).addTo(map);
+  me = L.marker(ll[0], { icon: puckIcon(0, false), zIndexOffset: 1000 }).addTo(map);
+  setTimeout(() => { map.invalidateSize(); map.setView(ll[0], 18); }, 50);
+  setFollow(true);
+  keepAwake();
+  t0 = Date.now();
+  timer = setInterval(() => { if (lastU && lastP) render(lastP, lastU); }, 5000);
+  watchId = navigator.geolocation.watchPosition(onPos, onErr, { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 });
+});
+
+$('voiceBtn').addEventListener('click', () => {
+  voice = !voice;
+  $('voiceBtn').innerHTML = voice ? VOICE_ON : VOICE_OFF;
+  if (!voice) speechSynthesis.cancel(); else speak('語音已開啟');
+});
+$('recenter').addEventListener('click', () => {
+  setFollow(true); map.setZoom(18, { animate: false });
+  if (me) followTo(me.getLatLng());
+});
+$('exit').addEventListener('click', async () => {
+  if (!await ask('結束這次騎乘並儲存紀錄？', '結束並儲存', '繼續騎')) return;
+  navigator.geolocation.clearWatch(watchId); clearInterval(timer);
+  try { wake && wake.release(); } catch (e) {}
+  wake = null;
+  const list = store.get(KEY, []); list.unshift(rec);
+  const ok = store.set(KEY, list);
+  store.del(CUR);
+  const done = rec; rec = null; lastU = lastP = null;
+  speak('紀錄已儲存');
+  document.body.classList.remove('riding');
+  $('nav').classList.add('hidden'); $('home').classList.remove('hidden');
+  renderRides();
+  try { download(fileOf(done, 'gpx')); } catch (e) {}
+  $('done').innerHTML = `<b>已結束並儲存</b>${esc(done.base)}.gpx<br><small>${done.pts.length} 個 GPS 點．${(done.dist / 1000).toFixed(2)} km${ok ? '' : '．瀏覽器空間不足，請立刻存檔'}</small>
+    <div class="row"><button id="dSave">存 GPX 檔</button><button class="s" id="dShare">分享（LINE）</button></div>
+    <div class="note">若沒有自動下載，請按「存 GPX 檔」。iPhone 會存到「檔案」App 的「下載項目」。</div>`;
+  $('done').classList.remove('hidden');
+  $('dSave').onclick = () => download(fileOf(done, 'gpx'));
+  $('dShare').onclick = () => shareRide(done);
+  if (route) setTimeout(drawPreview, 50);
+  window.scrollTo(0, 0);
+});
+window.addEventListener('beforeunload', e => { if (rec) { store.set(CUR, rec); e.preventDefault(); e.returnValue = ''; } });
+}
+</script>
+</body>
+</html>
